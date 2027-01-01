@@ -759,13 +759,7 @@ function start(state){
     render();
   }
 }
-window.claude?.hot?.snapshot?.(()=>({
-  level: L.id,
-  hints,
-  grid: grid.map(row=>row.map(t=> t ? t.ch : null))
-}));
-if(window.claude?.hot?.ready) window.claude.hot.ready(start);
-else start(window.claude?.hot?.data ?? {});
+start({});
 </script>
 
 </body></html>
