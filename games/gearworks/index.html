@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GearWorks | Playable demo</title>
+<meta name="description" content="GearWorks: a 3D clockwork puzzle made in Unity by Vijay Saliganti. Playable demo with 12 levels, from the first to the hardest.">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1426; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font-family: system-ui, sans-serif; color: #f5efe2; }
+  #stage { position: relative; width: 100vw; height: 100vh; height: 100dvh; background: #1a2847; overflow: hidden; }
+  /* Wide screens: the game's main layout is upright, like a phone. */
+  @media (min-aspect-ratio: 3/4) and (min-height: 480px) {
+    #stage { height: min(96vh, 1100px); width: auto; aspect-ratio: 9 / 16; border-radius: 22px; }
+  }
+  canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+  #load { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #14203a; text-align: center; padding: 24px; box-sizing: border-box; }
+  #load h1 { margin: 0; font-size: 34px; color: #ffc94a; }
+  #load p { margin: 0; font-size: 16px; line-height: 1.5; color: #c3cee2; }
+  #bar { width: min(240px, 70%); height: 10px; border-radius: 5px; background: #2b3c60; overflow: hidden; }
+  #fill { width: 0; height: 100%; background: #ffc94a; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="load" role="status">
+    <h1>GearWorks</h1>
+    <div id="bar"><div id="fill"></div></div>
+    <p id="msg">Loading the demo (17 MB)</p>
+  </div>
+</div>
+<script src="Build/loader.js"></script>
+<script>
+(async function () {
+  var fill = document.getElementById('fill'), msg = document.getElementById('msg'), load = document.getElementById('load');
+  function fail(e) {
+    console.error(e);
+    load.style.display = 'flex';
+    msg.textContent = "The demo couldn't start. Check your connection and reload the page, or try another browser.";
+  }
+  try {
+    // The two big files are stored in parts; they are joined here before Unity starts.
+    var sizes = { data: [3000000,2415593], wasm: [3000000,3000000,3000000,2255775] };
+    var total = sizes.data.concat(sizes.wasm).reduce(function (a, b) { return a + b; }, 0), got = 0;
+    async function part(name, i) {
+      var r = await fetch('Build/' + name + '.part' + i + '.bin');
+      if (!r.ok) throw new Error(name + ' part ' + i + ': HTTP ' + r.status);
+      var reader = r.body.getReader(), chunks = [];
+      for (;;) {
+        var c = await reader.read();
+        if (c.done) break;
+        chunks.push(c.value); got += c.value.length;
+        fill.style.width = Math.min(85, 85 * got / total) + '%';
+      }
+      return new Blob(chunks);
+    }
+    async function join(name) {
+      var parts = await Promise.all(sizes[name].map(function (_, i) { return part(name, i); }));
+      return URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+    }
+    var urls = await Promise.all([join('data'), join('wasm')]);
+    msg.textContent = 'Starting';
+    await createUnityInstance(document.getElementById('unity-canvas'), {
+      dataUrl: urls[0],
+      frameworkUrl: 'Build/framework.js.unityweb',
+      codeUrl: urls[1],
+      streamingAssetsUrl: 'StreamingAssets',
+      companyName: 'Vijay Saliganti',
+      productName: 'GearWorks Demo',
+      productVersion: '0.1.0',
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+    }, function (p) { fill.style.width = (85 + 15 * p) + '%'; });
+    load.style.display = 'none';
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>
