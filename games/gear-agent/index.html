@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gear Puzzle Agent | Vijay Saliganti</title>
+<meta name="description" content="Describe a gear puzzle and an AI agent designs one, checks it can be solved, and gives it to you to play. By Vijay Saliganti.">
+<style>
+:root{--bg:#0d1426;--panel:#14203a;--line:#2b3c60;--fg:#f5efe2;--muted:#c3cee2;--gold:#ffc94a;--gold-d:#b98412;--steel:#8fa3c8;--steel-d:#4a5d87;
+  --good:#7fdc9a;--bad:#ff8b7a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:20px max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left))}
+.wrap{max-width:1040px;margin:0 auto}
+a{color:var(--gold)}
+h1{font-size:clamp(24px,5vw,32px);line-height:1.2;margin:0;color:var(--gold)}
+h2{font-size:18px;line-height:1.3;margin:0}
+p{margin:0}
+.lead{color:var(--muted);margin-top:6px;max-width:60ch}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 14px;min-height:44px}
+button:hover:not(:disabled){border-color:var(--steel)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+form{display:flex;gap:10px;margin-top:18px}
+form input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--steel-d);border-radius:10px;padding:10px 14px;min-height:48px}
+form input::placeholder{color:#9fb0d0}
+.go{background:var(--gold);border-color:var(--gold);color:#1b1503;font-weight:650;white-space:nowrap}
+.go:hover:not(:disabled){background:#ffd771}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.small{font-size:14px;color:var(--muted)}
+.ideas button{font-size:14px;padding:6px 12px;min-height:40px}
+#notice{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
+#notice:empty{display:none}
+#notice.bad{border-color:var(--bad)}
+.play{display:grid;gap:20px;margin-top:20px}
+@media(min-width:860px){.play{grid-template-columns:minmax(0,520px) minmax(0,1fr);align-items:start}}
+.board{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.board svg{display:block;width:100%;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.tray{display:flex;gap:10px;padding:12px;border-top:1px solid var(--line)}
+.tray button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;padding:6px;touch-action:none;background:var(--bg)}
+.tray button[aria-pressed=true]{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.tray svg{width:54px;height:54px;flex:none}
+.head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+#status{margin-top:10px;min-height:48px}
+#status.good{color:var(--good)}#status.bad{color:var(--bad)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.side{display:grid;gap:16px}
+ol{margin:12px 0 0;padding:0 0 0 22px}
+li+li{margin-top:10px}
+li b{display:block}
+li span{color:var(--muted);font-size:15px}
+.saved{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.saved button{text-align:left;line-height:1.3}
+.saved button[aria-current=true]{border-color:var(--gold)}
+.saved small{display:block;color:var(--muted)}
+footer{margin-top:28px;color:var(--muted);font-size:14px}
+.peg{cursor:pointer;outline:none}
+.peg:focus-visible circle:first-child{stroke:#ffc94a;stroke-width:.14px}
+.ghost{pointer-events:none;opacity:.6}
+.shake{animation:shake .12s linear 4}
+@keyframes shake{25%{transform:translateX(-.08px)}75%{transform:translateX(.08px)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Gear Puzzle Agent</h1>
+  <p class="lead">Describe a puzzle. An AI agent designs it, a checker proves it can be solved, and you play it.</p>
+</header>
+<form id="ask">
+  <input id="want" name="want" maxlength="200" autocomplete="off" aria-label="Describe the puzzle you want" placeholder="Make me a tricky gear puzzle">
+  <button class="go" id="go">Make it</button>
+</form>
+<div class="row ideas" id="ideas"></div>
+<p class="small" style="margin-top:10px">Requests are read by Google's Gemini, so please don't type personal details.</p>
+<div id="notice" role="status"></div>
+
+<main class="play">
+  <section aria-label="Puzzle">
+    <div class="head"><h2 id="title"></h2><span class="small" id="level"></span></div>
+    <p class="small" style="margin:4px 0 10px">Pick a gear, then tap a peg. Turn every fan the way its arrow points.</p>
+    <div class="board"><svg id="board" role="group" aria-label="Puzzle board"></svg><div class="tray" id="tray"></div></div>
+    <p id="status" role="status"></p>
+    <div class="row"><button id="hint">Hint</button><button id="reset">Start over</button><button id="share">Copy link to this puzzle</button></div>
+  </section>
+  <aside class="side">
+    <section class="card"><h2>How this puzzle was made</h2><div id="made"></div></section>
+    <section class="card"><h2>Saved puzzles</h2><div class="saved" id="saved"></div></section>
+  </aside>
+</main>
+<footer>Made by <a href="https://vijaysaliganti-dev.github.io/">Vijay Saliganti</a> with Python, LangGraph, FastAPI and Gemini.</footer>
+</div>
+<script>
+"use strict";
+const API = "https://gear-puzzle-agent.onrender.com";            // address of the puzzle agent
+const SAVED = [{"w":14.0,"h":17.0,"motor":{"x":6.6,"y":13.35,"r":2,"dir":-1},"fans":[{"x":9.78,"y":8.11,"r":2,"dir":1}],"pegs":[[7.53,10.5],[10.71,12.64],[9.44,11.09]],"tray":{"1":2},"solution":[{"x":7.53,"y":10.5,"r":1},{"x":9.44,"y":11.09,"r":1}],"stats":{"min_gears":2,"solutions":1,"wrong_way":0,"jams":0,"states":2,"pegs":3,"tray":2,"difficulty":2.4},"title":"First Spin","hint":"Neighbouring gears always turn opposite ways.","steps":[]},{"w":14.0,"h":17.0,"motor":{"x":5.05,"y":2.75,"r":2,"dir":1},"fans":[{"x":11.21,"y":7.6,"r":2,"dir":1}],"pegs":[[2.32,10.24],[7.14,10.5],[11.35,10.6],[4.0,6.61],[9.02,4.25],[7.0,6.47]],"tray":{"1":1,"2":2,"3":1},"solution":[{"x":4.0,"y":6.61,"r":2},{"x":9.02,"y":4.25,"r":2},{"x":7.0,"y":6.47,"r":1}],"stats":{"min_gears":3,"solutions":1,"wrong_way":3,"jams":2,"states":8,"pegs":6,"tray":4,"difficulty":4.2},"title":"Long Way Round","hint":"The shortest route may turn the fan the wrong way.","steps":[]},{"w":14.0,"h":17.0,"motor":{"x":7.66,"y":13.89,"r":2,"dir":-1},"fans":[{"x":8.53,"y":8.87,"r":2,"dir":-1},{"x":2.83,"y":13.77,"r":2,"dir":1}],"pegs":[[12.49,14.95],[6.31,11.21],[10.65,14.17],[11.07,10.47],[4.53,8.79],[4.31,11.16],[11.59,12.4],[5.2,15.61],[11.52,6.21]],"tray":{"1":5,"2":2},"solution":[{"x":6.31,"y":11.21,"r":1},{"x":10.65,"y":14.17,"r":1},{"x":11.07,"y":10.47,"r":1},{"x":4.31,"y":11.16,"r":1},{"x":11.59,"y":12.4,"r":1}],"stats":{"min_gears":5,"solutions":1,"wrong_way":16,"jams":17,"states":72,"pegs":9,"tray":7,"difficulty":7.4},"title":"Two Breezes","hint":"Count the gears between the motor and each fan.","steps":[]},{"w":14.0,"h":17.0,"motor":{"x":3.35,"y":13.82,"r":2,"dir":1},"fans":[{"x":3.03,"y":5.42,"r":2,"dir":1},{"x":11.9,"y":12.86,"r":2,"dir":-1}],"pegs":[[9.65,14.84],[2.05,2.59],[7.27,13.01],[1.09,9.81],[7.88,6.63],[1.22,7.81],[11.95,15.86],[4.09,9.89]],"tray":{"1":3,"2":3,"3":1},"solution":[{"x":9.65,"y":14.84,"r":1},{"x":7.27,"y":13.01,"r":2},{"x":1.09,"y":9.81,"r":1},{"x":1.22,"y":7.81,"r":1},{"x":4.09,"y":9.89,"r":2}],"stats":{"min_gears":5,"solutions":1,"wrong_way":5,"jams":9,"states":33,"pegs":8,"tray":7,"difficulty":7.0},"title":"Heavy Metal","hint":"Start with the biggest gears. They have the fewest places to go.","steps":[]},{"w":14.0,"h":17.0,"motor":{"x":6.96,"y":3.28,"r":2,"dir":-1},"fans":[{"x":3.05,"y":12.08,"r":2,"dir":-1},{"x":11.91,"y":3.99,"r":2,"dir":1}],"pegs":[[1.03,14.3],[9.07,14.65],[10.95,8.9],[5.47,13.85],[4.57,8.38],[2.25,8.16],[6.96,11.25],[11.24,1.07],[7.0,8.25],[9.26,1.36],[6.7,6.27]],"tray":{"1":4,"2":2,"3":1},"solution":[{"x":6.96,"y":11.25,"r":2},{"x":11.24,"y":1.07,"r":1},{"x":7.0,"y":8.25,"r":1},{"x":9.26,"y":1.36,"r":1},{"x":6.7,"y":6.27,"r":1}],"stats":{"min_gears":5,"solutions":1,"wrong_way":4,"jams":10,"states":43,"pegs":11,"tray":7,"difficulty":7.1},"title":"Crosswind","hint":"One fan can pass its turn on to other gears.","steps":[]},{"w":14.0,"h":17.0,"motor":{"x":2.03,"y":2.97,"r":2,"dir":1},"fans":[{"x":11.79,"y":6.29,"r":2,"dir":1},{"x":3.23,"y":13.91,"r":2,"dir":1},{"x":10.77,"y":14.43,"r":2,"dir":1}],"pegs":[[7.45,12.2],[6.07,14.87],[7.96,7.44],[4.97,11.47],[4.48,9.52],[11.49,9.85],[10.16,1.56],[9.5,10.01],[12.49,2.35],[7.49,3.73],[3.47,6.7],[6.03,5.14],[3.05,10.92]],"tray":{"1":4,"2":3,"3":2},"solution":[{"x":7.45,"y":12.2,"r":2},{"x":7.96,"y":7.44,"r":2},{"x":4.48,"y":9.52,"r":1},{"x":9.5,"y":10.01,"r":1},{"x":3.47,"y":6.7,"r":2},{"x":6.03,"y":5.14,"r":1},{"x":3.05,"y":10.92,"r":1}],"stats":{"min_gears":7,"solutions":1,"wrong_way":9,"jams":12,"states":61,"pegs":13,"tray":9,"difficulty":9.3},"title":"Clockmaker's Exam","hint":"Work backwards from the fan furthest from the motor.","steps":[]}];
+const IDEAS = ["Tricky, with two fans", "Easy, for a beginner", "Big chunky gears", "As hard as you can"];
+const MESH = 0.06, TEETH = 10, NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const NAMES = {1: "small", 2: "medium", 3: "large"};
+
+// ---- rules: the same as the Python checker ----
+const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r;
+const touch = (a, b) => Math.abs(gap(a, b)) <= MESH;
+function simulate(gears) {          // gears[0] is the motor
+  const dirs = gears.map(() => 0), link = gears.map(() => -1), queue = [0];
+  let jam = null;
+  dirs[0] = gears[0].dir;
+  while (queue.length) {
+    const i = queue.shift();
+    gears.forEach((g, j) => {
+      if (j === i || !touch(gears[i], g)) return;
+      if (!dirs[j]) { dirs[j] = -dirs[i]; link[j] = i; queue.push(j); }
+      else if (dirs[j] === dirs[i] && !jam) jam = [i, j];
+    });
+  }
+  return {dirs, link, jam};
+}
+function fits(level, placed, g) {
+  if (g.x < g.r || g.y < g.r || g.x > level.w - g.r || g.y > level.h - g.r) return "That gear is too big for the edge of the board.";
+  for (const o of [level.motor, ...level.fans, ...placed]) if (gap(g, o) < -MESH) return "That gear doesn't fit there. It hits another gear.";
+  return "";
+}
+
+// ---- state ----
+let level, placed, pick, angle = 0, sim, hints, solved, nodes = [];
+const left = r => (level.tray[r] || 0) - placed.filter(g => g.r === r).length;
+
+// ---- drawing ----
+function el(tag, attrs, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function gearPath(r) {
+  const n = TEETH * r, out = r + 0.11, root = r - 0.13, p = 2 * Math.PI / n;
+  let d = "";
+  for (let i = 0; i < n; i++) {     // a tooth is centred on angle 0
+    for (const [f, rad] of [[-0.3, root], [-0.15, out], [0.15, out], [0.3, root]]) {
+      const a = (i + f) * p;
+      d += (d ? "L" : "M") + (rad * Math.cos(a)).toFixed(3) + " " + (rad * Math.sin(a)).toFixed(3);
+    }
+  }
+  return d + "Z";
+}
+function drawGear(parent, g, kind) {
+  const fill = kind === "motor" ? "#ffc94a" : kind === "fan" ? "#33507f" : "#8fa3c8";
+  const edge = kind === "motor" ? "#b98412" : kind === "fan" ? "#7f9fd6" : "#4a5d87";
+  const spin = el("g", {}, parent);
+  el("path", {d: gearPath(g.r), fill, stroke: edge, "stroke-width": .06}, spin);
+  if (kind === "fan") {
+    el("circle", {r: g.r - .42, fill: "#1a2847"}, spin);
+    for (let i = 0; i < 4; i++) el("path", {d: "M0 0C.25 -.5 .75 -1.1 .15 -1.42C-.35 -1.25 -.3 -.5 0 0Z", fill: "#c3cee2", transform: `rotate(${i * 90})`}, spin);
+    el("circle", {r: .24, fill: "#f5efe2"}, spin);
+  } else {
+    if (kind === "motor") el("circle", {r: 1.72, fill: "#e0a72f"}, spin);
+    else if (g.r > 1) for (let i = 0; i < g.r + 2; i++) {
+      const a = i * 2 * Math.PI / (g.r + 2), m = g.r * .56;
+      el("circle", {cx: m * Math.cos(a), cy: m * Math.sin(a), r: g.r * .17, fill: "#14203a"}, spin);
+    }
+    else el("circle", {cx: .52, cy: 0, r: .12, fill: "#14203a"}, spin);
+    el("circle", {r: .26, fill: "#14203a"}, spin);
+  }
+  return spin;
+}
+function arrow(parent, r, dir, color) {   // a curved arrow; dir 1 is clockwise
+  const a = -130 * Math.PI / 180, b = -50 * Math.PI / 180;
+  const [s, e] = dir > 0 ? [a, b] : [b, a];
+  const px = t => r * Math.cos(t), py = t => r * Math.sin(t);
+  const w = {fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round"};
+  const t = e + dir * Math.PI / 2, h = .5;
+  const d = `M${px(s)} ${py(s)}A${r} ${r} 0 0 ${dir > 0 ? 1 : 0} ${px(e)} ${py(e)}` +
+    `M${px(e) - h * Math.cos(t - .6)} ${py(e) - h * Math.sin(t - .6)}L${px(e)} ${py(e)}L${px(e) - h * Math.cos(t + .6)} ${py(e) - h * Math.sin(t + .6)}`;
+  el("path", {d, stroke: "#0d1426", "stroke-width": .46, ...w}, parent);
+  el("path", {d, stroke: color, "stroke-width": .2, ...w}, parent);
+}
+function render() {
+  const svg = $("board");
+  const focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.peg : undefined;
+  svg.replaceChildren();
+  const big = Math.max(...Object.keys(level.tray).map(Number));
+  const ys = [...[level.motor, ...level.fans].flatMap(g => [g.y - g.r, g.y + g.r]), ...level.pegs.flatMap(p => [p[1] - big, p[1] + big])];
+  const top = Math.max(0, Math.min(...ys)) - .4, low = Math.min(level.h, Math.max(...ys)) + .4;
+  svg.setAttribute("viewBox", `-.2 ${top} ${level.w + .4} ${low - top}`);
+  const gears = [level.motor, ...level.fans, ...placed];
+  sim = simulate(gears);
+  const bad = new Set(sim.jam || []);
+  nodes = gears.map((g, i) => {
+    const kind = i === 0 ? "motor" : i <= level.fans.length ? "fan" : "gear";
+    const box = el("g", {transform: `translate(${g.x} ${g.y})`}, svg);
+    const inner = el("g", sim.jam && sim.dirs[i] ? {class: "shake"} : {}, box);
+    if (bad.has(i)) el("circle", {r: g.r + .2, fill: "none", stroke: "#ff8b7a", "stroke-width": .16}, inner);
+    const spin = drawGear(inner, g, kind);
+    if (kind === "motor") arrow(inner, 1.25, g.dir, "#fff3cf");
+    if (kind === "fan") {
+      const on = sim.dirs[i] && !sim.jam, right = on && sim.dirs[i] === g.dir;
+      arrow(inner, 1.72, g.dir, on ? (right ? "#7fdc9a" : "#ff8b7a") : "#ffc94a");
+      if (on) {
+        el("circle", {cx: 1.45, cy: 1.45, r: .5, fill: right ? "#7fdc9a" : "#ff8b7a", stroke: "#0d1426", "stroke-width": .1}, inner);
+        el("path", {d: right ? "M1.22 1.47L1.39 1.64L1.69 1.28" : "M1.27 1.27L1.63 1.63M1.63 1.27L1.27 1.63", fill: "none", stroke: "#0d1426", "stroke-width": .12, "stroke-linecap": "round"}, inner);
+      }
+    }
+    return spin;
+  });
+  level.pegs.forEach(([x, y], n) => {
+    const here = placed.find(g => g.peg === n);
+    const hit = el("g", {class: "peg", transform: `translate(${x} ${y})`, tabindex: 0, role: "button",
+      "aria-label": `Peg ${n + 1}` + (here ? `, ${NAMES[here.r]} gear. Press to take it off` : ", empty")}, svg);
+    hit.dataset.peg = n;
+    el("circle", {r: here ? Math.max(.95, here.r * .8) : .95, fill: "transparent"}, hit);
+    if (!here) { el("circle", {r: .3, fill: "#0d1426", stroke: "#c3cee2", "stroke-width": .1}, hit); }
+    else el("circle", {r: .13, fill: "#c3cee2"}, hit);
+    hit.addEventListener("click", () => tapPeg(n));
+    hit.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tapPeg(n); } });
+  });
+  if (focus !== undefined) { const f = svg.querySelector(`[data-peg="${focus}"]`); if (f) f.focus(); }
+  phases(gears);
+  turn();
+  renderTray();
+}
+let offset = [], speed = [];
+function phases(gears) {            // line the teeth up so they interlock
+  offset = gears.map(() => 0); speed = gears.map(() => 0);
+  offset[0] = angle; speed[0] = gears[0].dir;
+  const todo = gears.map((_, i) => i).filter(i => sim.link[i] >= 0), done = new Set([0]);
+  while (todo.length) {
+    const i = todo.findIndex(k => done.has(sim.link[k]));
+    const j = todo.splice(i, 1)[0], p = sim.link[j], a = gears[p], b = gears[j];
+    const t = Math.atan2(b.y - a.y, b.x - a.x);
+    const u = (t - offset[p]) * TEETH * a.r / (2 * Math.PI);
+    offset[j] = t + Math.PI - (0.5 - u) * 2 * Math.PI / (TEETH * b.r);
+    speed[j] = sim.dirs[j] * gears[0].r / b.r;
+    done.add(j);
+  }
+  base = angle;
+}
+let base = 0;
+function turn() {
+  const moved = (angle - base) * level.motor.dir;
+  nodes.forEach((n, i) => n.setAttribute("transform", `rotate(${((offset[i] + speed[i] * moved) * 180 / Math.PI).toFixed(2)})`));
+}
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let last = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (level && !sim.jam) { angle += level.motor.dir * dt * (calm.matches ? .15 : .8); turn(); }
+  requestAnimationFrame(frame);
+}
+function renderTray() {
+  const most = Math.max(...Object.keys(level.tray).map(Number)) + .2;
+  $("tray").replaceChildren(...[1, 2, 3].filter(r => level.tray[r]).map(r => {
+    const b = document.createElement("button"), n = left(r);
+    b.type = "button"; b.disabled = !n; b.dataset.size = r;
+    b.setAttribute("aria-pressed", pick === r);
+    b.setAttribute("aria-label", `${NAMES[r]} gear, ${n} left`);
+    const s = el("svg", {viewBox: `${-most} ${-most} ${2 * most} ${2 * most}`, "aria-hidden": "true"}, b);
+    drawGear(s, {r}, "gear");
+    b.append(`× ${n}`);
+    b.addEventListener("pointerdown", e => startDrag(e, r));
+    b.addEventListener("click", () => choose(r));
+    return b;
+  }));
+}
+
+// ---- playing ----
+function say(text, kind) { const s = $("status"); s.textContent = text; s.className = kind || ""; }
+function choose(r) { if (left(r)) { pick = r; renderTray(); } }
+function tapPeg(n) {
+  const here = placed.findIndex(g => g.peg === n);
+  if (here >= 0) { placed.splice(here, 1); solved = false; render(); report(); return; }
+  if (!pick || !left(pick)) { say("Pick a gear from the tray first."); return; }
+  put(n, pick);
+}
+function put(n, r) {
+  const [x, y] = level.pegs[n], g = {x, y, r, peg: n}, no = fits(level, placed, g);
+  if (no) { say(no, "bad"); return false; }
+  placed.push(g);
+  if (!left(r)) pick = [1, 2, 3].find(k => left(k)) || 0;
+  render(); report();
+  return true;
+}
+function report() {
+  const fans = level.fans.map((f, i) => sim.dirs[i + 1] === 0 ? 0 : sim.dirs[i + 1] === f.dir ? 1 : -1);
+  const ok = fans.filter(f => f === 1).length, wrong = fans.filter(f => f === -1).length;
+  if (sim.jam) return say("Jammed! The two marked gears push against each other. Take one off.", "bad");
+  if (ok === fans.length) {
+    solved = true;
+    const used = placed.length, best = level.stats.min_gears;
+    return say(used <= best ? `Solved with ${used} gear${used > 1 ? "s" : ""}. That's the fewest possible!` : `Solved with ${used} gears. Can you do it with ${best}?`, "good");
+  }
+  if (wrong) return say(wrong > 1 ? `${wrong} fans are turning the wrong way.` : "A fan is turning the wrong way.", "bad");
+  say(ok ? `${ok} of ${fans.length} fans turning the right way.` : placed.length ? "No fan is turning yet." : "");
+}
+function hint() {
+  hints++;
+  if (hints === 1 && level.hint) return say(level.hint);
+  const wrong = placed.find(g => !level.solution.some(s => s.x === g.x && s.y === g.y && s.r === g.r));
+  const next = level.solution.find(s => !placed.some(g => s.x === g.x && s.y === g.y && s.r === g.r));
+  if (wrong) { mark(wrong, "#ff8b7a"); return say("The marked gear isn't part of the shortest answer."); }
+  if (next) { mark(next, "#ffc94a"); return say(`Try a ${NAMES[next.r]} gear on the marked peg.`); }
+}
+function mark(g, color) { el("circle", {class: "ghost", cx: g.x, cy: g.y, r: g.r, fill: "none", stroke: color, "stroke-width": .14, "stroke-dasharray": ".4 .25"}, $("board")); }
+
+function startDrag(e, r) {
+  if (!left(r) || e.button) return;
+  const svg = $("board"), sx = e.clientX, sy = e.clientY;
+  let ghost = null;
+  const at = ev => { const m = svg.getScreenCTM(); return {x: (ev.clientX - m.e) / m.a, y: (ev.clientY - m.f) / m.d}; };
+  const near = p => { let b = -1, d = 1.3; level.pegs.forEach(([x, y], n) => { const k = Math.hypot(x - p.x, y - p.y); if (k < d && !placed.some(g => g.peg === n)) { d = k; b = n; } }); return b; };
+  const move = ev => {
+    if (!ghost && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+    if (!ghost) { pick = r; ghost = el("g", {class: "ghost"}, svg); drawGear(ghost, {r}, "gear"); }
+    const p = at(ev), n = near(p), [x, y] = n >= 0 ? level.pegs[n] : [p.x, p.y];
+    ghost.setAttribute("transform", `translate(${x} ${y})`);
+  };
+  const end = ev => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", stop);
+    if (!ghost) return;
+    ghost.remove();
+    const n = near(at(ev));
+    if (n >= 0) put(n, r); else renderTray();
+  };
+  const stop = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", stop); if (ghost) ghost.remove(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", stop);
+}
+
+// ---- loading puzzles ----
+function load(v, from) {
+  level = v; placed = []; hints = 0; solved = false; angle = 0;
+  pick = [1, 2, 3].find(r => v.tray[r]) || 0;
+  $("title").textContent = v.title;
+  $("level").textContent = `Difficulty ${v.stats.difficulty} of 10`;
+  [...$("saved").children].forEach((b, i) => b.setAttribute("aria-current", SAVED[i] === v));
+  const made = $("made");
+  if (v.steps && v.steps.length) {
+    const ol = document.createElement("ol");
+    for (const s of v.steps) {
+      const li = document.createElement("li"), b = document.createElement("b"), p = document.createElement("span");
+      b.textContent = s.step; p.textContent = s.detail;
+      const f = Object.entries(s.facts || {}).map(([k, x]) => `${k}: ${x}`).join(", ");
+      li.append(b, p);
+      if (f && s.step !== "Built and checked machines") { const q = document.createElement("span"); q.textContent = f[0].toUpperCase() + f.slice(1) + "."; q.style.display = "block"; li.append(q); }
+      ol.append(li);
+    }
+    made.replaceChildren(ol);
+  } else {
+    const p = document.createElement("p"); p.className = "small"; p.style.marginTop = "8px";
+    p.textContent = from === "link" ? "This puzzle came from a shared link."
+      : "This is a saved puzzle. It was made by the same builder and checker, without the AI step. Ask for your own above to see the agent's steps.";
+    made.replaceChildren(p);
+  }
+  say(""); render();
+}
+function notice(text, bad) { $("notice").textContent = text; $("notice").className = bad ? "bad" : ""; }
+
+// A shared link carries the whole puzzle, so every number in it is checked before use.
+function valid(v) {
+  const num = (n, lo, hi) => typeof n === "number" && n >= lo && n <= hi;
+  const gear = g => g && num(g.x, 0, 40) && num(g.y, 0, 40) && [1, 2, 3].includes(g.r);
+  const fixed = g => gear(g) && (g.dir === 1 || g.dir === -1);
+  return v && num(v.w, 5, 40) && num(v.h, 5, 40) && fixed(v.motor) && Array.isArray(v.fans) && v.fans.length > 0 && v.fans.length < 5 && v.fans.every(fixed)
+    && Array.isArray(v.pegs) && v.pegs.length < 40 && v.pegs.every(p => Array.isArray(p) && num(p[0], 0, 40) && num(p[1], 0, 40))
+    && v.tray && Object.entries(v.tray).every(([k, n]) => "123".includes(k) && num(n, 0, 20))
+    && Array.isArray(v.solution) && v.solution.length < 20 && v.solution.every(gear) && v.stats && num(v.stats.min_gears, 1, 20) && num(v.stats.difficulty, 0, 10)
+    && typeof v.title === "string" && v.title.length <= 40 && typeof v.hint === "string" && v.hint.length <= 160;
+}
+function pack(v) { const {steps, ...rest} = v; return btoa(unescape(encodeURIComponent(JSON.stringify(rest)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function unpack(s) { try { const v = JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/"))))); return valid(v) ? v : null; } catch { return null; } }
+
+async function ask(text) {
+  if (!API) { notice("The live puzzle maker isn't connected yet. Try one of the saved puzzles.", true); return; }
+  $("go").disabled = true; $("go").textContent = "Making it…";
+  notice("Designing your puzzle…");
+  const slow = setTimeout(() => notice("The free server was asleep. Waking it takes about a minute. You can play the puzzle below while you wait."), 6000);
+  const ctl = new AbortController(), give = setTimeout(() => ctl.abort(), 120000);
+  try {
+    const r = await fetch(API + "/puzzle", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({request: text}), signal: ctl.signal});
+    const v = await r.json();
+    if (!r.ok) throw new Error(typeof v.detail === "string" ? v.detail : "Please describe the puzzle in 3 to 200 characters.");
+    if (!valid(v)) throw new Error("Something went wrong. Please try again.");
+    notice(""); load(v, "agent");
+    $("title").scrollIntoView({block: "nearest", behavior: calm.matches ? "auto" : "smooth"});
+  } catch (e) {
+    notice(e instanceof TypeError || e.name === "AbortError" || e instanceof SyntaxError ? "The puzzle maker didn't answer. Please try a saved puzzle, or ask again in a minute." : e.message, true);
+  } finally { clearTimeout(slow); clearTimeout(give); $("go").disabled = false; $("go").textContent = "Make it"; }
+}
+
+$("ask").addEventListener("submit", e => { e.preventDefault(); const t = $("want").value.trim() || $("want").placeholder; ask(t); });
+$("ideas").append(...IDEAS.map(t => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.addEventListener("click", () => { $("want").value = t; $("want").focus(); }); return b; }));
+$("saved").append(...SAVED.map(v => { const b = document.createElement("button"), s = document.createElement("small"); b.textContent = v.title; s.textContent = `Difficulty ${v.stats.difficulty}, ${v.fans.length} fan${v.fans.length > 1 ? "s" : ""}`; b.append(s); b.addEventListener("click", () => { load(v, "saved"); $("title").scrollIntoView({block: "nearest"}); }); return b; }));
+$("hint").addEventListener("click", hint);
+$("reset").addEventListener("click", () => { placed = []; solved = false; pick = [1, 2, 3].find(r => level.tray[r]) || 0; render(); report(); });
+$("share").addEventListener("click", async () => {
+  const url = location.href.split("#")[0] + "#p=" + pack(level), b = $("share");
+  try { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; } catch { prompt("Copy this link:", url); }
+  setTimeout(() => b.textContent = "Copy link to this puzzle", 2000);
+});
+const shared = location.hash.startsWith("#p=") ? unpack(location.hash.slice(3)) : null;
+load(shared || SAVED[0], shared ? "link" : "saved");
+if (location.hash.startsWith("#p=") && !shared) notice("That puzzle link is broken, so here is a saved one.", true);
+if (API) fetch(API + "/health").catch(() => {});   // wake the free server early
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
