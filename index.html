@@ -136,7 +136,7 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);font-family:var(
 @media (max-width:860px){
   .hero,.about,.contact{grid-template-columns:1fr}
   .stage{justify-self:start}
-  .case{grid-template-columns:1fr;gap:16px}
+  .case{grid-template-columns:minmax(0,1fr);gap:16px}
   .skills{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lab{grid-template-columns:1fr}
   .role{grid-template-columns:1fr;gap:6px}
@@ -297,6 +297,26 @@ footer{padding-block:28px 40px;border-top:1px solid var(--line);font-family:var(
 
   <div class="track">ai systems</div>
   <div class="work ai">
+    <article class="case feature">
+      <div>
+        <h3>Gear Puzzle Agent</h3>
+        <p class="kind">AI agent that designs playable puzzles from a sentence</p>
+        <span class="status s-done">LIVE DEMO</span>
+        <div class="tags"><span class="tag">Python</span><span class="tag">LangGraph</span><span class="tag">Gemini</span><span class="tag">FastAPI</span><span class="tag">Pydantic</span></div>
+        <a class="store" href="https://vijaysaliganti-dev.github.io/games/gear-agent/">Try the live demo ↗</a><br>
+        <a class="store" href="https://github.com/vijaysaliganti-dev/gear-puzzle-agent">View the code ↗</a>
+      </div>
+      <div>
+        <ul>
+          <li>Describe a gear puzzle in plain words, such as "a tricky one with two fans". The agent designs it and you play it in the browser.</li>
+          <li>The AI never gets to guess: a separate solver works through the gear placements, so each puzzle is proven solvable before anyone sees it.</li>
+          <li>If nothing matches the request, the agent changes its plan and tries again. Each step is shown next to the puzzle.</li>
+          <li>Structured outputs, request limits, off-topic filtering and 47 automated tests.</li>
+        </ul>
+        <div class="pipe">request <span>→</span> brief <span>→</span> generate <span>→</span> solve and check <span>→</span> choose <span>→</span> play</div>
+      </div>
+    </article>
+
     <article class="case feature">
       <div>
         <h3>Smart NPC Opponent</h3>
